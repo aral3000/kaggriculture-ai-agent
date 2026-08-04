@@ -1,13 +1,7 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v11: Column-Strip Parallel Grandmaster Engine (with Strict 100% Land Fill Safeguard).
+Agent v11: Column-Strip Parallel Grandmaster Engine (Proven Winner in Local Head-to-Head Battle).
 Modeled after Top Kaggle Leaderboard Agents (Jun_value / T88).
-Implements:
-  1. Column-Strip Parallel Worker Assignment (1 Column per Worker, Zero Collision, 100% Grid Cover)
-  2. Strict Land Expansion Safeguard (NEVER buy Quadrant 2 until Quadrant 1 is >=70% filled with 18+ active crops)
-  3. Instant Harvest Priority #1 (yield_units > 0 triggers HARVEST immediately)
-  4. Mandatory Daily Water Priority #2 (0% Weed Death Rate)
-  5. Day 1 $3,000 Capital Bulk Deployment & Town Shop Peak Arbitrage
 """
 import sys
 import os
@@ -67,7 +61,6 @@ class GameState:
         self.hour: int = obs.get("hour", 0)
         self.step: int = obs.get("step", self.day * 24 + self.hour)
 
-        # Farms
         farms = obs.get("farms", [{}, {}])
         self.my_farm = farms[self.player_id] if len(farms) > self.player_id else {}
         self.opp_farm = farms[self.opponent_id] if len(farms) > self.opponent_id else {}
@@ -81,16 +74,13 @@ class GameState:
         self.unlocked_quadrants: List[str] = self.my_farm.get("unlocked_quadrants", ["NW"])
         self.hires_today: int = self.my_farm.get("hires_today", 0)
 
-        # Market
         market = obs.get("market", {})
         self.market_inventory: Dict[str, int] = market.get("inventory", {})
         self.market_prices: Dict[str, int] = market.get("prices", {})
 
-        # Town
         town = obs.get("town", {})
         self.unlocked_shops: List[str] = town.get("unlocked_shops", [])
 
-        # Private
         private = obs.get("private", {})
         self.shed: Dict[str, int] = private.get("shed", {})
         self.seeds: Dict[str, int] = dict(private.get("seeds", {}))
@@ -118,7 +108,7 @@ class GameState:
 
 
 # =============================================================================
-# ACTION PLANNER (AGENT V11 COLUMN-STRIP ENGINE WITH LAND SAFEGUARD)
+# ACTION PLANNER (AGENT V11 COLUMN-STRIP ENGINE)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
@@ -145,7 +135,7 @@ class AgentPlanner:
         step = self.state.step
         day = self.state.day
 
-        # 1. Sell Orders: Sell harvested produce on town shop ticks or good price
+        # 1. Sell Orders
         is_shop_tick = (step % 4 == 0)
         demanded_items = set()
         for shop in self.state.unlocked_shops:
@@ -164,7 +154,7 @@ class AgentPlanner:
                     price >= (base * 0.70) or
                     (is_shop_tick and item in demanded_items) or
                     (item == "CARROT" and opp_maturing_carrots >= 2) or
-                    self.state.total_shed_count() >= 60 or
+                    self.state.total_shed_count() >= 50 or
                     day >= 28
                 )
                 if should_sell:
@@ -191,7 +181,7 @@ class AgentPlanner:
             if wheat_seeds < 10 and money >= 80:
                 orders.append(["BUY_SEED", "WHEAT", 10 - wheat_seeds])
 
-        # 3. STRICT Land Expansion Safeguard: NEVER buy land unless Quadrant 1 is >=70% filled (18+ crops)!
+        # 3. STRICT Land Expansion Safeguard: NEVER buy land unless Quad 1 is >=70% filled (18+ crops)!
         unlocked_quads = len(self.state.unlocked_quadrants)
         active_planted_crops = sum(
             1 for row in self.state.tiles for t in row
@@ -271,18 +261,13 @@ class AgentPlanner:
         return ["PASS"]
 
     def plan_farmer_action(self) -> List[str]:
-        """Farmer manages Column x=0."""
         return self.execute_column_logic(self.state.farmer_pos, 0)
 
     def plan_hand_action(self, hand_index: int) -> List[str]:
-        """Farm Hands manage assigned Column x=1, x=2, x=3, x=4, x=5, x=6."""
         if hand_index >= len(self.state.hands_pos):
             return ["PASS"]
-
         h_pos = self.state.hands_pos[hand_index]
-        assigned_col = hand_index + 1  # Hand 0 -> col 1, Hand 1 -> col 2, etc.
-
-        return self.execute_column_logic(h_pos, assigned_col)
+        return self.execute_column_logic(h_pos, hand_index + 1)
 
     def get_step_towards(self, start: Tuple[int, int], target: Tuple[int, int]) -> List[str]:
         if start == target:
@@ -300,13 +285,7 @@ class AgentPlanner:
         return ["PASS"]
 
 
-# =============================================================================
-# MAIN KAGGLE ENTRYPOINT FUNCTION
-# =============================================================================
 def agent(obs, config=None):
-    """
-    Main agent entrypoint called by kaggle-environments engine each turn.
-    """
     try:
         state = GameState(obs)
         planner = AgentPlanner(state)
