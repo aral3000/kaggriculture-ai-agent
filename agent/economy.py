@@ -1,10 +1,9 @@
 """
 Dynamic Market Economy & Pricing Model for Kaggriculture.
-Calculates real-time price functions, crop ROIs, and optimal market actions.
+Calculates real-time price functions, marginal revenue, and optimal market timing.
 """
 import math
 from typing import Dict, List, Tuple, Any
-
 
 MARKET_PARAMS = {
     "WHEAT":      {"base": 25,  "I0": 10000, "T": 400, "below_func": "sqrt",   "below_target": 0.80, "above_func": "log",    "above_target": 0.20},
@@ -27,16 +26,13 @@ def eval_shape_func(func_name: str, x: float) -> float:
         return x * x
     elif func_name == "sqrt":
         return math.sqrt(max(0.0, x))
-    elif func_name == "log" or func_name == "log10":
+    elif func_name in ("log", "log10"):
         return math.log(1.0 + max(0.0, x))
     return x
 
 
-def calculate_price(resource: str, inventory: int) -> int:
-    """
-    Computes exact market price for a given resource and inventory level
-    according to Kaggriculture pricing formula.
-    """
+def predict_price(resource: str, current_inv: int, delta_sell: int = 0) -> int:
+    """Predicts market sell price after delta_sell units are added to market inventory."""
     if resource not in MARKET_PARAMS:
         return 1
 
@@ -45,13 +41,13 @@ def calculate_price(resource: str, inventory: int) -> int:
     I0 = float(p["I0"])
     T = float(p["T"])
 
-    diff = float(inventory) - I0
+    target_inv = current_inv + delta_sell
+    diff = float(target_inv) - I0
 
     if diff == 0:
         return max(1, round(base))
 
     if diff < 0:
-        # Scarcity -> price goes up
         func = p["below_func"]
         target = float(p["below_target"])
         x = abs(diff)
@@ -60,7 +56,6 @@ def calculate_price(resource: str, inventory: int) -> int:
         amp = (target * base) / f_T if f_T > 0 else 0.0
         price_float = base + amp * f_val
     else:
-        # Glut -> price goes down
         func = p["above_func"]
         target = float(p["above_target"])
         x = abs(diff)
@@ -72,43 +67,19 @@ def calculate_price(resource: str, inventory: int) -> int:
     return max(1, round(price_float))
 
 
-def evaluate_crop_profitability(day: int, total_days: int = 30) -> Dict[str, float]:
+def should_sell_now(item: str, current_price: int, market_inv: int) -> bool:
     """
-    Estimates profit per tile-day for each crop type based on remaining days.
+    Decides whether to sell item immediately or hold in shed for price recovery.
+    Sells immediately if current price >= 75% of base price or if item is Wheat/Egg.
     """
-    remaining_days = total_days - day
-    profitability = {}
+    if item not in MARKET_PARAMS:
+        return True
 
-    # Wheat: 2 days to yield, max yield 6, seed cost 10, base sell 25
-    if remaining_days >= 3:
-        profitability["WHEAT"] = (6 * 25 - 10) / 4.0
-    else:
-        profitability["WHEAT"] = -10.0
+    base = MARKET_PARAMS[item]["base"]
+    threshold = base * 0.70
 
-    # Carrot: 2 days to yield, max yield 4, seed cost 20, base sell 35
-    if remaining_days >= 3:
-        profitability["CARROT"] = (4 * 35 - 20) / 3.0
-    else:
-        profitability["CARROT"] = -10.0
+    # Wheat and Egg have robust log curves; sell liberally
+    if item in ("WHEAT", "EGG"):
+        return current_price >= 15
 
-    # Tomato: 8 days to yield, ongoing every day, seed cost 50, base sell 60
-    if remaining_days >= 9:
-        expected_yields = remaining_days - 8
-        profitability["TOMATO"] = (expected_yields * 60 - 50) / float(remaining_days)
-    else:
-        profitability["TOMATO"] = -50.0
-
-    # Strawberry: 10 days to yield, ongoing every 2 days, seed cost 100, base sell 120
-    if remaining_days >= 11:
-        expected_yields = (remaining_days - 10) // 2
-        profitability["STRAWBERRY"] = (expected_yields * 120 - 100) / float(remaining_days)
-    else:
-        profitability["STRAWBERRY"] = -100.0
-
-    # Melon: 10 days to first yield, 12 to max yield (6), seed cost 80, base sell 250
-    if remaining_days >= 12:
-        profitability["MELON"] = (6 * 250 - 80) / 12.0
-    else:
-        profitability["MELON"] = -80.0
-
-    return profitability
+    return current_price >= threshold
