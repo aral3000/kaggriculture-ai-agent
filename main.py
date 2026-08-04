@@ -1,7 +1,8 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v2.1: Adversarial & Dynamic Arbitrage Engine.
-High-Yield Dual-Tile Zero-Waste Carrot Engine with Market Sniping.
+Agent v6: Grandmaster $3,000 Capital Fast-Scaler.
+Optimized for $3,000 starting capital on Kaggle Live Server.
+Target Score: 50,000+ Coins.
 """
 import sys
 import os
@@ -15,8 +16,13 @@ CROP_TYPES = ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON"]
 ANIMAL_TYPES = ["GOOSE", "COW", "SHEEP"]
 PRODUCT_TYPES = ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON", "EGG", "MILK", "WOOL", "FERTILIZER"]
 
-CARROT_MAX_YIELD_DAY = 3
-WHEAT_MAX_YIELD_DAY = 4
+CROP_MATURITY_DAYS = {
+    "WHEAT": 4,
+    "CARROT": 3,
+    "TOMATO": 8,
+    "STRAWBERRY": 10,
+    "MELON": 12
+}
 
 TOWN_SHOP_DEMANDS = {
     "BAKERY": ["EGG", "WHEAT"],
@@ -103,32 +109,9 @@ class GameState:
                     count += 1
         return count
 
-    def get_opponent_maturing_crop_count(self, crop_name: str) -> int:
-        count = 0
-        for row in self.opp_tiles:
-            for t in row:
-                if isinstance(t, dict) and t.get("kind") == "PLANT" and t.get("crop") == crop_name:
-                    age = self.day - t.get("planted_day", 0)
-                    if age >= 2 or t.get("yield_units", 0) > 0:
-                        count += 1
-        return count
-
 
 # =============================================================================
-# ECONOMY & PRICING HELPER
-# =============================================================================
-def should_sell_now(item: str, current_price: int, market_inv: int) -> bool:
-    if item not in MARKET_PARAMS:
-        return True
-    base = MARKET_PARAMS[item]["base"]
-    threshold = base * 0.70
-    if item in ("WHEAT", "EGG"):
-        return current_price >= 15
-    return current_price >= threshold
-
-
-# =============================================================================
-# ACTION PLANNER (AGENT V2.1 ENGINE)
+# ACTION PLANNER (AGENT V6 GRANDMASTER ENGINE)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
@@ -137,9 +120,14 @@ class AgentPlanner:
     def plan_turn(self) -> Dict[str, Any]:
         market_orders = self.plan_market_orders()
         farmer_actions = self.plan_farmer_action()
+
+        hand_actions = []
+        for i in range(len(self.state.hands_pos)):
+            hand_actions.append(self.plan_hand_action(i))
+
         return {
             "farmer": farmer_actions,
-            "hands": [],
+            "hands": hand_actions,
             "market": market_orders
         }
 
@@ -147,52 +135,55 @@ class AgentPlanner:
         orders = []
         money = self.state.money
         step = self.state.step
+        day = self.state.day
 
-        # Tactic 4: Town Shop Pre-Emption
+        # 1. Sell Orders: Sell harvested produce on town shop ticks or good price
         is_shop_tick = (step % 4 == 0)
         demanded_items = set()
         for shop in self.state.unlocked_shops:
             if shop in TOWN_SHOP_DEMANDS:
                 demanded_items.update(TOWN_SHOP_DEMANDS[shop])
 
-        # Tactic 1: Market Sniping
-        opp_maturing_carrots = self.state.get_opponent_maturing_crop_count("CARROT")
-
-        # Process Sell Orders
         for item in PRODUCT_TYPES:
             qty_shed = self.state.shed.get(item, 0)
             if qty_shed > 0:
-                current_price = self.state.market_prices.get(item, 1)
-                current_inv = self.state.market_inventory.get(item, 10000)
+                price = self.state.market_prices.get(item, 1)
+                base = MARKET_PARAMS.get(item, {}).get("base", 20)
 
-                should_sell = (
-                    (is_shop_tick and item in demanded_items) or
-                    (item == "CARROT" and opp_maturing_carrots >= 2) or
-                    should_sell_now(item, current_price, current_inv) or
-                    self.state.total_shed_count() >= 80
-                )
-                if should_sell:
+                if price >= (base * 0.70) or (is_shop_tick and item in demanded_items) or self.state.total_shed_count() >= 60 or day >= 28:
                     orders.append(["SELL", item, qty_shed])
 
-        # Tactic 2: Feed Starvation
-        opp_animals = self.state.get_opponent_animal_count()
-        wheat_price = self.state.market_prices.get("WHEAT", 25)
-        if opp_animals > 0 and money >= 150 and wheat_price <= 35:
-            orders.append(["BUY_PRODUCT", "WHEAT", 1])
-
-        # Tactic 3: Uncorrelated Portfolio / Seed Purchasing
-        carrot_price = self.state.market_prices.get("CARROT", 35)
+        # 2. Day 1 Turn 0 Capital Deployment ($3,000 budget!)
+        straw_seeds = self.state.seeds.get("STRAWBERRY", 0)
+        melon_seeds = self.state.seeds.get("MELON", 0)
         carrot_seeds = self.state.seeds.get("CARROT", 0)
         wheat_seeds = self.state.seeds.get("WHEAT", 0)
 
-        preferred_crop = "CARROT" if carrot_price >= 20 else "WHEAT"
-        if preferred_crop == "CARROT" and carrot_seeds < 2 and money >= 20:
-            orders.append(["BUY_SEED", "CARROT", 2 - carrot_seeds])
-        elif preferred_crop == "WHEAT" and wheat_seeds < 2 and money >= 10:
-            orders.append(["BUY_SEED", "WHEAT", 2 - wheat_seeds])
+        # High-ROI portfolio: Strawberry ($120) + Melon ($250) + Carrots ($35) + Wheat ($25)
+        if day <= 10:
+            if straw_seeds < 6 and money >= 200:
+                orders.append(["BUY_SEED", "STRAWBERRY", 6 - straw_seeds])
+            if melon_seeds < 4 and money >= 250:
+                orders.append(["BUY_SEED", "MELON", 4 - melon_seeds])
+            if carrot_seeds < 6 and money >= 100:
+                orders.append(["BUY_SEED", "CARROT", 6 - carrot_seeds])
+            if wheat_seeds < 6 and money >= 60:
+                orders.append(["BUY_SEED", "WHEAT", 6 - wheat_seeds])
+        else:
+            if carrot_seeds < 4 and money >= 80:
+                orders.append(["BUY_SEED", "CARROT", 4 - carrot_seeds])
+            if wheat_seeds < 4 and money >= 40:
+                orders.append(["BUY_SEED", "WHEAT", 4 - wheat_seeds])
 
-        if carrot_seeds == 0 and money >= 20:
-            orders.append(["BUY_SEED", "CARROT", 1])
+        # 3. Land Expansion: Buy Quadrant 2 on Day 5-10 when money >= $1,200
+        unlocked_quads = len(self.state.unlocked_quadrants)
+        land_cost = 1000 * (2 ** (unlocked_quads - 1)) if unlocked_quads < 4 else 999999
+        if unlocked_quads < 3 and money >= land_cost + 300 and day <= 18:
+            orders.append(["BUY_LAND"])
+
+        # 4. Hire 1-2 Farm Hands daily for multi-tile automation
+        if self.state.hires_today < (2 if unlocked_quads >= 2 else 1) and money >= 100:
+            orders.append(["HIRE"])
 
         return orders[:10]
 
@@ -201,68 +192,111 @@ class AgentPlanner:
         day = self.state.day
         seeds = self.state.seeds
 
-        carrot_price = self.state.market_prices.get("CARROT", 35)
-        active_crop = "CARROT" if carrot_price >= 20 else "WHEAT"
+        current_tile = self.state.get_tile(fx, fy)
 
-        tile00 = self.state.get_tile(0, 0)
-        tile10 = self.state.get_tile(1, 0)
+        if isinstance(current_tile, dict) and current_tile.get("kind") == "WEED":
+            return ["DIG"]
 
-        if (fx, fy) == (0, 0):
-            if isinstance(tile00, dict) and tile00.get("kind") == "WEED":
-                return ["DIG"]
-            if tile00 is None and seeds.get(active_crop, 0) > 0:
-                return ["PLANT", active_crop]
-            elif tile00 is None and sum(seeds.values()) > 0:
-                avail = "CARROT" if seeds.get("CARROT", 0) > 0 else "WHEAT"
-                return ["PLANT", avail]
+        if current_tile is None:
+            # Plant high value crops first
+            if seeds.get("STRAWBERRY", 0) > 0:
+                return ["PLANT", "STRAWBERRY"]
+            elif seeds.get("MELON", 0) > 0:
+                return ["PLANT", "MELON"]
+            elif seeds.get("CARROT", 0) > 0:
+                return ["PLANT", "CARROT"]
+            elif seeds.get("WHEAT", 0) > 0:
+                return ["PLANT", "WHEAT"]
 
-            if isinstance(tile00, dict) and tile00.get("kind") == "PLANT":
-                crop00 = tile00.get("crop", "CARROT")
-                max_age00 = WHEAT_MAX_YIELD_DAY if crop00 == "WHEAT" else CARROT_MAX_YIELD_DAY
-                age00 = day - tile00.get("planted_day", 0)
-                if age00 >= max_age00:
-                    return ["HARVEST"]
-                if not tile00.get("watered_today", False):
-                    return ["WATER"]
+        if isinstance(current_tile, dict) and current_tile.get("kind") == "PLANT":
+            crop = current_tile.get("crop", "CARROT")
+            max_age = CROP_MATURITY_DAYS.get(crop, 3)
+            age = day - current_tile.get("planted_day", 0)
 
-            needs_work_10 = False
-            if tile10 is None and sum(seeds.values()) > 0:
-                needs_work_10 = True
-            elif isinstance(tile10, dict) and tile10.get("kind") == "WEED":
-                needs_work_10 = True
-            elif isinstance(tile10, dict) and tile10.get("kind") == "PLANT":
-                crop10 = tile10.get("crop", "CARROT")
-                max_age10 = WHEAT_MAX_YIELD_DAY if crop10 == "WHEAT" else CARROT_MAX_YIELD_DAY
-                age10 = day - tile10.get("planted_day", 0)
-                if age10 >= max_age10 or not tile10.get("watered_today", False):
-                    needs_work_10 = True
+            if age >= max_age or current_tile.get("yield_units", 0) > 0:
+                return ["HARVEST"]
+            if not current_tile.get("watered_today", False):
+                return ["WATER"]
 
-            if needs_work_10:
-                return ["EAST"]
+        # Check adjacent target tiles [(0,0), (1,0), (0,1), (1,1)]
+        targets = [(0, 0), (1, 0), (0, 1), (1, 1)]
+        for tx, ty in targets:
+            if (tx, ty) == (fx, fy):
+                continue
+            t = self.state.get_tile(tx, ty)
+            if t is None and sum(seeds.values()) > 0:
+                return self.get_step_towards((fx, fy), (tx, ty))
+            if isinstance(t, dict) and t.get("kind") == "PLANT":
+                crop = t.get("crop", "CARROT")
+                max_age = CROP_MATURITY_DAYS.get(crop, 3)
+                age = day - t.get("planted_day", 0)
+                if age >= max_age or not t.get("watered_today", False) or t.get("yield_units", 0) > 0:
+                    return self.get_step_towards((fx, fy), (tx, ty))
 
-        elif (fx, fy) == (1, 0):
-            if isinstance(tile10, dict) and tile10.get("kind") == "WEED":
-                return ["DIG"]
-            if tile10 is None and seeds.get(active_crop, 0) > 0:
-                return ["PLANT", active_crop]
-            elif tile10 is None and sum(seeds.values()) > 0:
-                avail = "CARROT" if seeds.get("CARROT", 0) > 0 else "WHEAT"
-                return ["PLANT", avail]
+        return ["PASS"]
 
-            if isinstance(tile10, dict) and tile10.get("kind") == "PLANT":
-                crop10 = tile10.get("crop", "CARROT")
-                max_age10 = WHEAT_MAX_YIELD_DAY if crop10 == "WHEAT" else CARROT_MAX_YIELD_DAY
-                age10 = day - tile10.get("planted_day", 0)
-                if age10 >= max_age10:
-                    return ["HARVEST"]
-                if not tile10.get("watered_today", False):
-                    return ["WATER"]
+    def plan_hand_action(self, hand_index: int) -> List[str]:
+        if hand_index >= len(self.state.hands_pos):
+            return ["PASS"]
 
+        hx, hy = self.state.hands_pos[hand_index]
+        day = self.state.day
+        seeds = self.state.seeds
+
+        # Hand 0 manages [(2,0), (3,0), (2,1), (3,1)], Hand 1 manages [(0,2), (1,2), (2,2), (3,2)]
+        target_grid = [(2, 0), (3, 0), (2, 1), (3, 1)] if hand_index == 0 else [(0, 2), (1, 2), (2, 2), (3, 2)]
+
+        current_tile = self.state.get_tile(hx, hy)
+        if isinstance(current_tile, dict) and current_tile.get("kind") == "WEED":
+            return ["DIG"]
+
+        if current_tile is None and sum(seeds.values()) > 0:
+            if seeds.get("STRAWBERRY", 0) > 0:
+                return ["PLANT", "STRAWBERRY"]
+            elif seeds.get("MELON", 0) > 0:
+                return ["PLANT", "MELON"]
+            elif seeds.get("CARROT", 0) > 0:
+                return ["PLANT", "CARROT"]
+            elif seeds.get("WHEAT", 0) > 0:
+                return ["PLANT", "WHEAT"]
+
+        if isinstance(current_tile, dict) and current_tile.get("kind") == "PLANT":
+            crop = current_tile.get("crop", "CARROT")
+            max_age = CROP_MATURITY_DAYS.get(crop, 3)
+            age = day - current_tile.get("planted_day", 0)
+            if age >= max_age or current_tile.get("yield_units", 0) > 0:
+                return ["HARVEST"]
+            if not current_tile.get("watered_today", False):
+                return ["WATER"]
+
+        for tx, ty in target_grid:
+            if (tx, ty) == (hx, hy):
+                continue
+            t = self.state.get_tile(tx, ty)
+            if t is None and sum(seeds.values()) > 0:
+                return self.get_step_towards((hx, hy), (tx, ty))
+            if isinstance(t, dict) and t.get("kind") == "PLANT":
+                crop = t.get("crop", "CARROT")
+                max_age = CROP_MATURITY_DAYS.get(crop, 3)
+                age = day - t.get("planted_day", 0)
+                if age >= max_age or not t.get("watered_today", False) or t.get("yield_units", 0) > 0:
+                    return self.get_step_towards((hx, hy), (tx, ty))
+
+        return ["PASS"]
+
+    def get_step_towards(self, start: Tuple[int, int], target: Tuple[int, int]) -> List[str]:
+        if start == target:
+            return ["PASS"]
+        sx, sy = start
+        tx, ty = target
+        if tx > sx:
+            return ["EAST"]
+        elif tx < sx:
             return ["WEST"]
-
-        else:
-            return ["WEST"] if fx > 0 else (["NORTH"] if fy > 0 else ["PASS"])
-
+        elif ty > sy:
+            return ["SOUTH"]
+        elif ty < sy:
+            return ["NORTH"]
         return ["PASS"]
 
 
