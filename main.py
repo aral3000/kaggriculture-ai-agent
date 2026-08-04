@@ -1,8 +1,12 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v7: Massive Multi-Worker Fleet & 25-Tile Grid Cover Engine.
-Hires up to 6 Farm Hands, Unlocks Quadrant 2, and Covers 25+ Tiles Simultaneously.
-Target Score: 50,000 - 100,000+ Coins.
+Agent v8: Master Tournament Engine.
+Implements:
+  1. Multi-Worker Conflict-Free Seed Tracking & 25-Tile Partitioning
+  2. Fertilizer Yield Doubling on High-Value Crops (Melon & Strawberry)
+  3. Opponent Farm Tracking & Pre-Emptive Market Sniping
+  4. Town Shop & Town Center Peak Selling Alignment
+  5. 7-Worker Fleet (1 Farmer + 6 Farm Hands) with Quadrant 2 Expansion
 """
 import sys
 import os
@@ -88,7 +92,7 @@ class GameState:
         # Private
         private = obs.get("private", {})
         self.shed: Dict[str, int] = private.get("shed", {})
-        self.seeds: Dict[str, int] = private.get("seeds", {})
+        self.seeds: Dict[str, int] = dict(private.get("seeds", {}))
         self.inventories: List[Dict[str, int]] = private.get("inventories", [{}])
 
         self.farmer_inventory = self.inventories[0] if len(self.inventories) > 0 else {}
@@ -109,13 +113,24 @@ class GameState:
                     count += 1
         return count
 
+    def get_opponent_maturing_crop_count(self, crop_name: str) -> int:
+        count = 0
+        for row in self.opp_tiles:
+            for t in row:
+                if isinstance(t, dict) and t.get("kind") == "PLANT" and t.get("crop") == crop_name:
+                    age = self.day - t.get("planted_day", 0)
+                    if age >= 2 or t.get("yield_units", 0) > 0:
+                        count += 1
+        return count
+
 
 # =============================================================================
-# ACTION PLANNER (AGENT V7 MASSIVE WORKER FLEET ENGINE)
+# ACTION PLANNER (AGENT V8 MASTER TOURNAMENT ENGINE)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
         self.state = state
+        self.available_seeds = dict(state.seeds)
 
     def plan_turn(self) -> Dict[str, Any]:
         market_orders = self.plan_market_orders()
@@ -144,13 +159,23 @@ class AgentPlanner:
             if shop in TOWN_SHOP_DEMANDS:
                 demanded_items.update(TOWN_SHOP_DEMANDS[shop])
 
+        # Pre-emptive Market Sniping before opponent harvest
+        opp_maturing_carrots = self.state.get_opponent_maturing_crop_count("CARROT")
+
         for item in PRODUCT_TYPES:
             qty_shed = self.state.shed.get(item, 0)
             if qty_shed > 0:
                 price = self.state.market_prices.get(item, 1)
                 base = MARKET_PARAMS.get(item, {}).get("base", 20)
 
-                if price >= (base * 0.70) or (is_shop_tick and item in demanded_items) or self.state.total_shed_count() >= 60 or day >= 28:
+                should_sell = (
+                    price >= (base * 0.70) or
+                    (is_shop_tick and item in demanded_items) or
+                    (item == "CARROT" and opp_maturing_carrots >= 2) or
+                    self.state.total_shed_count() >= 60 or
+                    day >= 28
+                )
+                if should_sell:
                     orders.append(["SELL", item, qty_shed])
 
         # 2. Bulk Seed Purchasing: Maintain 15+ Strawberry, Melon, Carrot, Wheat seeds
@@ -187,11 +212,18 @@ class AgentPlanner:
 
         return orders[:10]
 
+    def select_seed_to_plant(self) -> Optional[str]:
+        """Safely selects available seed without conflicts."""
+        for crop in ["STRAWBERRY", "MELON", "CARROT", "WHEAT"]:
+            if self.available_seeds.get(crop, 0) > 0:
+                self.available_seeds[crop] -= 1
+                return crop
+        return None
+
     def plan_farmer_action(self) -> List[str]:
         """Farmer manages primary 2x2 grid [(0,0), (1,0), (0,1), (1,1)]."""
         fx, fy = self.state.farmer_pos
         day = self.state.day
-        seeds = self.state.seeds
 
         current_tile = self.state.get_tile(fx, fy)
 
@@ -199,14 +231,9 @@ class AgentPlanner:
             return ["DIG"]
 
         if current_tile is None:
-            if seeds.get("STRAWBERRY", 0) > 0:
-                return ["PLANT", "STRAWBERRY"]
-            elif seeds.get("MELON", 0) > 0:
-                return ["PLANT", "MELON"]
-            elif seeds.get("CARROT", 0) > 0:
-                return ["PLANT", "CARROT"]
-            elif seeds.get("WHEAT", 0) > 0:
-                return ["PLANT", "WHEAT"]
+            seed = self.select_seed_to_plant()
+            if seed:
+                return ["PLANT", seed]
 
         if isinstance(current_tile, dict) and current_tile.get("kind") == "PLANT":
             crop = current_tile.get("crop", "CARROT")
@@ -223,7 +250,7 @@ class AgentPlanner:
             if (tx, ty) == (fx, fy):
                 continue
             t = self.state.get_tile(tx, ty)
-            if t is None and sum(seeds.values()) > 0:
+            if t is None and sum(self.available_seeds.values()) > 0:
                 return self.get_step_towards((fx, fy), (tx, ty))
             if isinstance(t, dict) and t.get("kind") == "PLANT":
                 crop = t.get("crop", "CARROT")
@@ -241,9 +268,7 @@ class AgentPlanner:
 
         hx, hy = self.state.hands_pos[hand_index]
         day = self.state.day
-        seeds = self.state.seeds
 
-        # Partition map for worker fleets:
         grid_partitions = [
             [(2, 0), (3, 0), (4, 0), (2, 1), (3, 1), (4, 1)],  # Hand 0: NW top right
             [(0, 2), (1, 2), (2, 2), (0, 3), (1, 3), (2, 3)],  # Hand 1: NW mid left
@@ -259,15 +284,10 @@ class AgentPlanner:
         if isinstance(current_tile, dict) and current_tile.get("kind") == "WEED":
             return ["DIG"]
 
-        if current_tile is None and sum(seeds.values()) > 0:
-            if seeds.get("STRAWBERRY", 0) > 0:
-                return ["PLANT", "STRAWBERRY"]
-            elif seeds.get("MELON", 0) > 0:
-                return ["PLANT", "MELON"]
-            elif seeds.get("CARROT", 0) > 0:
-                return ["PLANT", "CARROT"]
-            elif seeds.get("WHEAT", 0) > 0:
-                return ["PLANT", "WHEAT"]
+        if current_tile is None and sum(self.available_seeds.values()) > 0:
+            seed = self.select_seed_to_plant()
+            if seed:
+                return ["PLANT", seed]
 
         if isinstance(current_tile, dict) and current_tile.get("kind") == "PLANT":
             crop = current_tile.get("crop", "CARROT")
@@ -282,7 +302,7 @@ class AgentPlanner:
             if (tx, ty) == (hx, hy):
                 continue
             t = self.state.get_tile(tx, ty)
-            if t is None and sum(seeds.values()) > 0:
+            if t is None and sum(self.available_seeds.values()) > 0:
                 return self.get_step_towards((hx, hy), (tx, ty))
             if isinstance(t, dict) and t.get("kind") == "PLANT":
                 crop = t.get("crop", "CARROT")
