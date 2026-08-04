@@ -1,5 +1,6 @@
 """
 State Parser and Helper Utilities for Kaggriculture Simulation.
+Includes Opponent Tracking & Public Farm Inspection.
 """
 from typing import Dict, List, Tuple, Optional, Any
 
@@ -23,16 +24,15 @@ CROP_BASE_PRICE = {
     "MELON": 250
 }
 
-ANIMAL_BUY_COST = {
-    "GOOSE": 300,
-    "COW": 400,
-    "SHEEP": 500
-}
-
-ANIMAL_STRUCTURE = {
-    "GOOSE": "COOP",
-    "COW": "PASTURE",
-    "SHEEP": "PASTURE"
+TOWN_SHOP_DEMANDS = {
+    "BAKERY": ["EGG", "WHEAT"],
+    "PIZZA_SHOP": ["MILK", "TOMATO", "WHEAT"],
+    "BRUNCH_SPOT": ["EGG", "WHEAT", "STRAWBERRY"],
+    "YARN_STORE": ["WOOL"],
+    "ICE_CREAM_SHOP": ["STRAWBERRY", "MILK", "WHEAT"],
+    "PET_CAFE": ["CARROT"],
+    "SMOOTHIE_SHOP": ["STRAWBERRY", "MILK"],
+    "FARMERS_MARKET": ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY"]
 }
 
 
@@ -53,7 +53,11 @@ class GameState:
         self.opp_farm = farms[self.opponent_id] if len(farms) > self.opponent_id else {}
 
         self.money: float = float(self.my_farm.get("money", 0.0))
+        self.opp_money: float = float(self.opp_farm.get("money", 0.0))
+
         self.tiles: List[List[Any]] = self.my_farm.get("tiles", [])
+        self.opp_tiles: List[List[Any]] = self.opp_farm.get("tiles", [])
+
         self.farmer_pos: Tuple[int, int] = tuple(self.my_farm.get("farmer", [0, 0]))
         self.hands_pos: List[Tuple[int, int]] = [tuple(h) for h in self.my_farm.get("hands", [])]
         self.unlocked_quadrants: List[str] = self.my_farm.get("unlocked_quadrants", ["NW"])
@@ -82,50 +86,27 @@ class GameState:
         return sum(self.shed.values())
 
     def get_tile(self, x: int, y: int) -> Any:
-        """Safe tile lookup."""
+        """Safe tile lookup for own farm."""
         if 0 <= y < len(self.tiles) and 0 <= x < len(self.tiles[y]):
             return self.tiles[y][x]
         return "LOCKED"
 
-    def find_unoccupied_unlocked_tiles(self) -> List[Tuple[int, int]]:
-        """Returns coordinates of empty, unlocked tiles."""
-        unoccupied = []
-        for y in range(len(self.tiles)):
-            for x in range(len(self.tiles[y])):
-                if self.tiles[y][x] is None:
-                    unoccupied.append((x, y))
-        return unoccupied
+    def get_opponent_animal_count(self) -> int:
+        """Counts total animals on opponent's farm."""
+        count = 0
+        for row in self.opp_tiles:
+            for t in row:
+                if isinstance(t, dict) and t.get("kind") in ("COOP", "PASTURE") and t.get("animal") is not None:
+                    count += 1
+        return count
 
-    def find_plant_tiles(self) -> List[Tuple[int, int, Dict[str, Any]]]:
-        """Returns list of (x, y, plant_dict) for all active crop tiles."""
-        plants = []
-        for y in range(len(self.tiles)):
-            for x in range(len(self.tiles[y])):
-                t = self.tiles[y][x]
-                if isinstance(t, dict) and t.get("kind") == "PLANT":
-                    plants.append((x, y, t))
-        return plants
-
-    def find_animal_tiles(self) -> List[Tuple[int, int, Dict[str, Any]]]:
-        """Returns list of (x, y, animal_dict) for all active coop/pasture tiles."""
-        animals = []
-        for y in range(len(self.tiles)):
-            for x in range(len(self.tiles[y])):
-                t = self.tiles[y][x]
-                if isinstance(t, dict) and t.get("kind") in ("COOP", "PASTURE"):
-                    animals.append((x, y, t))
-        return animals
-
-    def find_weed_tiles(self) -> List[Tuple[int, int]]:
-        """Returns list of (x, y) coordinates with weeds."""
-        weeds = []
-        for y in range(len(self.tiles)):
-            for x in range(len(self.tiles[y])):
-                t = self.tiles[y][x]
-                if isinstance(t, dict) and t.get("kind") == "WEED":
-                    weeds.append((x, y))
-        return weeds
-
-    def get_shed_position(self) -> Tuple[int, int]:
-        """Shed is located adjacent to farm spawn point (default 0,0 or near farm corner)."""
-        return (0, 0)
+    def get_opponent_maturing_crop_count(self, crop_name: str) -> int:
+        """Counts how many crops of crop_name on opponent's farm are ripe or near ripe."""
+        count = 0
+        for row in self.opp_tiles:
+            for t in row:
+                if isinstance(t, dict) and t.get("kind") == "PLANT" and t.get("crop") == crop_name:
+                    age = self.day - t.get("planted_day", 0)
+                    if age >= 2 or t.get("yield_units", 0) > 0:
+                        count += 1
+        return count
