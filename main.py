@@ -1,8 +1,8 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v6: Grandmaster $3,000 Capital Fast-Scaler.
-Optimized for $3,000 starting capital on Kaggle Live Server.
-Target Score: 50,000+ Coins.
+Agent v7: Massive Multi-Worker Fleet & 25-Tile Grid Cover Engine.
+Hires up to 6 Farm Hands, Unlocks Quadrant 2, and Covers 25+ Tiles Simultaneously.
+Target Score: 50,000 - 100,000+ Coins.
 """
 import sys
 import os
@@ -111,7 +111,7 @@ class GameState:
 
 
 # =============================================================================
-# ACTION PLANNER (AGENT V6 GRANDMASTER ENGINE)
+# ACTION PLANNER (AGENT V7 MASSIVE WORKER FLEET ENGINE)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
@@ -153,41 +153,42 @@ class AgentPlanner:
                 if price >= (base * 0.70) or (is_shop_tick and item in demanded_items) or self.state.total_shed_count() >= 60 or day >= 28:
                     orders.append(["SELL", item, qty_shed])
 
-        # 2. Day 1 Turn 0 Capital Deployment ($3,000 budget!)
+        # 2. Bulk Seed Purchasing: Maintain 15+ Strawberry, Melon, Carrot, Wheat seeds
         straw_seeds = self.state.seeds.get("STRAWBERRY", 0)
         melon_seeds = self.state.seeds.get("MELON", 0)
         carrot_seeds = self.state.seeds.get("CARROT", 0)
         wheat_seeds = self.state.seeds.get("WHEAT", 0)
 
-        # High-ROI portfolio: Strawberry ($120) + Melon ($250) + Carrots ($35) + Wheat ($25)
-        if day <= 10:
-            if straw_seeds < 6 and money >= 200:
-                orders.append(["BUY_SEED", "STRAWBERRY", 6 - straw_seeds])
-            if melon_seeds < 4 and money >= 250:
-                orders.append(["BUY_SEED", "MELON", 4 - melon_seeds])
-            if carrot_seeds < 6 and money >= 100:
-                orders.append(["BUY_SEED", "CARROT", 6 - carrot_seeds])
-            if wheat_seeds < 6 and money >= 60:
-                orders.append(["BUY_SEED", "WHEAT", 6 - wheat_seeds])
+        if day <= 15:
+            if straw_seeds < 10 and money >= 200:
+                orders.append(["BUY_SEED", "STRAWBERRY", 10 - straw_seeds])
+            if melon_seeds < 6 and money >= 300:
+                orders.append(["BUY_SEED", "MELON", 6 - melon_seeds])
+            if carrot_seeds < 10 and money >= 150:
+                orders.append(["BUY_SEED", "CARROT", 10 - carrot_seeds])
+            if wheat_seeds < 10 and money >= 100:
+                orders.append(["BUY_SEED", "WHEAT", 10 - wheat_seeds])
         else:
-            if carrot_seeds < 4 and money >= 80:
-                orders.append(["BUY_SEED", "CARROT", 4 - carrot_seeds])
-            if wheat_seeds < 4 and money >= 40:
-                orders.append(["BUY_SEED", "WHEAT", 4 - wheat_seeds])
+            if carrot_seeds < 8 and money >= 120:
+                orders.append(["BUY_SEED", "CARROT", 8 - carrot_seeds])
+            if wheat_seeds < 8 and money >= 80:
+                orders.append(["BUY_SEED", "WHEAT", 8 - wheat_seeds])
 
-        # 3. Land Expansion: Buy Quadrant 2 on Day 5-10 when money >= $1,200
+        # 3. Land Expansion: Buy Quadrant 2 (NE) on Day 3-6 when money >= $1,200
         unlocked_quads = len(self.state.unlocked_quadrants)
         land_cost = 1000 * (2 ** (unlocked_quads - 1)) if unlocked_quads < 4 else 999999
         if unlocked_quads < 3 and money >= land_cost + 300 and day <= 18:
             orders.append(["BUY_LAND"])
 
-        # 4. Hire 1-2 Farm Hands daily for multi-tile automation
-        if self.state.hires_today < (2 if unlocked_quads >= 2 else 1) and money >= 100:
+        # 4. Massive HIRE Strategy: Hire up to 3 Hands per day (up to 6 Hands total!)
+        max_hands = 6 if unlocked_quads >= 2 else 3
+        if len(self.state.hands_pos) < max_hands and self.state.hires_today < 3 and money >= 50:
             orders.append(["HIRE"])
 
         return orders[:10]
 
     def plan_farmer_action(self) -> List[str]:
+        """Farmer manages primary 2x2 grid [(0,0), (1,0), (0,1), (1,1)]."""
         fx, fy = self.state.farmer_pos
         day = self.state.day
         seeds = self.state.seeds
@@ -198,7 +199,6 @@ class AgentPlanner:
             return ["DIG"]
 
         if current_tile is None:
-            # Plant high value crops first
             if seeds.get("STRAWBERRY", 0) > 0:
                 return ["PLANT", "STRAWBERRY"]
             elif seeds.get("MELON", 0) > 0:
@@ -218,7 +218,6 @@ class AgentPlanner:
             if not current_tile.get("watered_today", False):
                 return ["WATER"]
 
-        # Check adjacent target tiles [(0,0), (1,0), (0,1), (1,1)]
         targets = [(0, 0), (1, 0), (0, 1), (1, 1)]
         for tx, ty in targets:
             if (tx, ty) == (fx, fy):
@@ -236,6 +235,7 @@ class AgentPlanner:
         return ["PASS"]
 
     def plan_hand_action(self, hand_index: int) -> List[str]:
+        """Dynamic grid partition for up to 6 Farm Hands across Quadrant 1 and Quadrant 2."""
         if hand_index >= len(self.state.hands_pos):
             return ["PASS"]
 
@@ -243,8 +243,17 @@ class AgentPlanner:
         day = self.state.day
         seeds = self.state.seeds
 
-        # Hand 0 manages [(2,0), (3,0), (2,1), (3,1)], Hand 1 manages [(0,2), (1,2), (2,2), (3,2)]
-        target_grid = [(2, 0), (3, 0), (2, 1), (3, 1)] if hand_index == 0 else [(0, 2), (1, 2), (2, 2), (3, 2)]
+        # Partition map for worker fleets:
+        grid_partitions = [
+            [(2, 0), (3, 0), (4, 0), (2, 1), (3, 1), (4, 1)],  # Hand 0: NW top right
+            [(0, 2), (1, 2), (2, 2), (0, 3), (1, 3), (2, 3)],  # Hand 1: NW mid left
+            [(3, 2), (4, 2), (3, 3), (4, 3), (3, 4), (4, 4)],  # Hand 2: NW mid right
+            [(5, 0), (6, 0), (7, 0), (5, 1), (6, 1), (7, 1)],  # Hand 3: NE top left
+            [(8, 0), (9, 0), (8, 1), (9, 1), (8, 2), (9, 2)],  # Hand 4: NE top right
+            [(5, 3), (6, 3), (7, 3), (5, 4), (6, 4), (7, 4)],  # Hand 5: NE bottom
+        ]
+
+        target_grid = grid_partitions[hand_index % len(grid_partitions)]
 
         current_tile = self.state.get_tile(hx, hy)
         if isinstance(current_tile, dict) and current_tile.get("kind") == "WEED":
