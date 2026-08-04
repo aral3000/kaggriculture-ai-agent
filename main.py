@@ -1,6 +1,6 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Ultimate Grandmaster Champion (Evolved via Full 100-Iteration Tournament).
+Agent v17: Ultra-Liquid Agribusiness Engine (Fixed Seed Loop & Zero Cash Drain).
 """
 import sys
 import os
@@ -11,12 +11,14 @@ CROP_TYPES = ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON"]
 PRODUCT_TYPES = ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON", "EGG", "MILK", "WOOL", "FERTILIZER"]
 
 CROP_MATURITY_DAYS = {"WHEAT": 4, "CARROT": 3, "TOMATO": 8, "STRAWBERRY": 10, "MELON": 12}
+
 TOWN_SHOP_DEMANDS = {
     "BAKERY": ["EGG", "WHEAT"], "PIZZA_SHOP": ["MILK", "TOMATO", "WHEAT"],
     "BRUNCH_SPOT": ["EGG", "WHEAT", "STRAWBERRY"], "YARN_STORE": ["WOOL"],
     "ICE_CREAM_SHOP": ["STRAWBERRY", "MILK", "WHEAT"], "PET_CAFE": ["CARROT"],
     "SMOOTHIE_SHOP": ["STRAWBERRY", "MILK"], "FARMERS_MARKET": ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY"]
 }
+
 MARKET_PARAMS = {
     "WHEAT":      {"base": 25,  "I0": 10000, "T": 400},
     "CARROT":     {"base": 35,  "I0": 10000, "T": 450},
@@ -24,6 +26,7 @@ MARKET_PARAMS = {
     "STRAWBERRY": {"base": 120, "I0": 10000, "T": 100},
     "MELON":      {"base": 250, "I0": 10000, "T": 300},
 }
+
 
 class GameState:
     def __init__(self, obs: Dict[str, Any]):
@@ -33,19 +36,22 @@ class GameState:
         self.day: int = obs.get("day", 0)
         self.hour: int = obs.get("hour", 0)
         self.step: int = obs.get("step", self.day * 24 + self.hour)
+
         farms = obs.get("farms", [{}, {}])
         self.my_farm = farms[self.player_id] if len(farms) > self.player_id else {}
-        self.opp_farm = farms[self.opponent_id] if len(farms) > self.opponent_id else {}
         self.money: float = float(self.my_farm.get("money", 0.0))
         self.tiles: List[List[Any]] = self.my_farm.get("tiles", [])
         self.farmer_pos: Tuple[int, int] = tuple(self.my_farm.get("farmer", [0, 0]))
         self.hands_pos: List[Tuple[int, int]] = [tuple(h) for h in self.my_farm.get("hands", [])]
         self.unlocked_quadrants: List[str] = self.my_farm.get("unlocked_quadrants", ["NW"])
         self.hires_today: int = self.my_farm.get("hires_today", 0)
+
         market = obs.get("market", {})
         self.market_prices: Dict[str, int] = market.get("prices", {})
+
         town = obs.get("town", {})
         self.unlocked_shops: List[str] = town.get("unlocked_shops", [])
+
         private = obs.get("private", {})
         self.shed: Dict[str, int] = private.get("shed", {})
         self.seeds: Dict[str, int] = dict(private.get("seeds", {}))
@@ -54,6 +60,7 @@ class GameState:
         if 0 <= y < len(self.tiles) and 0 <= x < len(self.tiles[y]):
             return self.tiles[y][x]
         return "LOCKED"
+
 
 class AgentPlanner:
     def __init__(self, state: GameState):
@@ -64,26 +71,44 @@ class AgentPlanner:
         market_orders = self.plan_market_orders()
         farmer_actions = self.plan_farmer_action()
         hand_actions = [self.plan_hand_action(i) for i in range(len(self.state.hands_pos))]
-        return {"farmer": farmer_actions, "hands": hand_actions, "market": market_orders}
+
+        return {
+            "farmer": farmer_actions,
+            "hands": hand_actions,
+            "market": market_orders
+        }
 
     def plan_market_orders(self) -> List[List[Any]]:
         orders = []
         money = self.state.money
         step = self.state.step
         day = self.state.day
+        hour = self.state.hour
+        unlocked_quads = len(self.state.unlocked_quadrants)
+
+        # 1. Instant Liquidation
         is_shop_tick = (step % 4 == 0)
+        demanded_items = set()
+        for shop in self.state.unlocked_shops:
+            if shop in TOWN_SHOP_DEMANDS:
+                demanded_items.update(TOWN_SHOP_DEMANDS[shop])
 
         for item in PRODUCT_TYPES:
-            qty = self.state.shed.get(item, 0)
-            if qty > 0:
-                price = self.state.market_prices.get(item, 1)
-                base = MARKET_PARAMS.get(item, {}).get("base", 20)
-                if 0.0 == 0.0 or price >= (base * 0.0) or is_shop_tick or day >= 28:
-                    orders.append(["SELL", item, qty])
+            qty_shed = self.state.shed.get(item, 0)
+            if qty_shed > 0:
+                orders.append(["SELL", item, qty_shed])
 
-        max_h = 3 if len(self.state.unlocked_quadrants) == 1 else 5
-        if self.state.hires_today < max_h and money >= 20:
+        # 2. Daily Re-Hiring Fleet (Hire 4 Farm Hands every morning)
+        max_hands = 4 if unlocked_quads == 1 else 5
+        if self.state.hires_today < max_hands and money >= 20 and hour <= 4:
             orders.append(["HIRE"])
+
+        # 3. JIT Seed Purchasing (ONLY buy when total seeds in inventory <= 1 and farm has empty tiles)
+        total_seeds_held = sum(self.state.seeds.values())
+        empty_tiles_count = sum(
+            1 for row in self.state.tiles for t in row
+            if t is None or (isinstance(t, dict) and t.get("kind") in ("EMPTY", None))
+        )
 
         straw_s = self.state.seeds.get("STRAWBERRY", 0)
         tomato_s = self.state.seeds.get("TOMATO", 0)
@@ -91,41 +116,52 @@ class AgentPlanner:
         carrot_s = self.state.seeds.get("CARROT", 0)
         wheat_s = self.state.seeds.get("WHEAT", 0)
 
-        if day <= 22:
-            if straw_s <= 1 and money >= 200:
-                orders.append(["BUY_SEED", "STRAWBERRY", min(1, 2)])
-            if tomato_s <= 1 and money >= 120:
-                orders.append(["BUY_SEED", "TOMATO", min(1, 2)])
-            if melon_s == 0 and money >= 160:
-                orders.append(["BUY_SEED", "MELON", min(1, 1)])
-            if carrot_s <= 1 and money >= 80:
-                orders.append(["BUY_SEED", "CARROT", min(1, 1)])
-            if wheat_s <= 1 and money >= 50:
-                orders.append(["BUY_SEED", "WHEAT", min(1, 1)])
+        if day <= 23 and total_seeds_held <= 2 and empty_tiles_count > 0:
+            if straw_s == 0 and money >= 200:
+                orders.append(["BUY_SEED", "STRAWBERRY", 1])
+            elif tomato_s == 0 and money >= 120:
+                orders.append(["BUY_SEED", "TOMATO", 1])
+            elif melon_s == 0 and money >= 160:
+                orders.append(["BUY_SEED", "MELON", 1])
+            elif carrot_s == 0 and money >= 80:
+                orders.append(["BUY_SEED", "CARROT", 1])
+            elif wheat_s == 0 and money >= 50:
+                orders.append(["BUY_SEED", "WHEAT", 1])
 
-        unlocked_quads = len(self.state.unlocked_quadrants)
-        active_planted_crops = sum(1 for row in self.state.tiles for t in row if isinstance(t, dict) and t.get("kind") == "PLANT")
-        if unlocked_quads == 1 and active_planted_crops >= 18 and money >= 1800 and day <= 15:
+        # 4. Strict Land Expansion Safeguard
+        active_planted_crops = sum(
+            1 for row in self.state.tiles for t in row
+            if isinstance(t, dict) and t.get("kind") == "PLANT"
+        )
+        if unlocked_quads == 1 and active_planted_crops >= 18 and money >= 2000 and day <= 15:
             orders.append(["BUY_LAND"])
 
         return orders[:10]
+
+    def select_best_seed(self) -> Optional[str]:
+        for c in ["STRAWBERRY", "TOMATO", "MELON", "CARROT", "WHEAT"]:
+            if self.available_seeds.get(c, 0) > 0:
+                self.available_seeds[c] -= 1
+                return c
+        return None
 
     def execute_col(self, pos: Tuple[int, int], col_x: int) -> List[str]:
         ux, uy = pos
         day = self.state.day
         col_tiles = [(col_x, y) for y in range(5)]
 
-        if True:
-            for tx, ty in col_tiles:
-                t = self.state.get_tile(tx, ty)
-                if isinstance(t, dict) and t.get("kind") == "PLANT":
-                    crop = t.get("crop", "CARROT")
-                    max_age = CROP_MATURITY_DAYS.get(crop, 3)
-                    age = day - t.get("planted_day", 0)
-                    if t.get("yield_units", 0) > 0 or age >= max_age:
-                        if (ux, uy) == (tx, ty): return ["HARVEST"]
-                        return self.get_step((ux, uy), (tx, ty))
+        # PRIORITY 1: HARVEST RIPE CROPS IMMEDIATELY
+        for tx, ty in col_tiles:
+            t = self.state.get_tile(tx, ty)
+            if isinstance(t, dict) and t.get("kind") == "PLANT":
+                crop = t.get("crop", "CARROT")
+                max_age = CROP_MATURITY_DAYS.get(crop, 3)
+                age = day - t.get("planted_day", 0)
+                if t.get("yield_units", 0) > 0 or age >= max_age:
+                    if (ux, uy) == (tx, ty): return ["HARVEST"]
+                    return self.get_step((ux, uy), (tx, ty))
 
+        # PRIORITY 2: MANDATORY DAILY WATERING
         for tx, ty in col_tiles:
             t = self.state.get_tile(tx, ty)
             if isinstance(t, dict) and t.get("kind") == "PLANT":
@@ -133,15 +169,22 @@ class AgentPlanner:
                     if (ux, uy) == (tx, ty): return ["WATER"]
                     return self.get_step((ux, uy), (tx, ty))
 
+        # PRIORITY 3: DIG WEEDS
         curr = self.state.get_tile(ux, uy)
         if isinstance(curr, dict) and curr.get("kind") == "WEED":
             return ["DIG"]
 
+        for tx, ty in col_tiles:
+            if (tx, ty) == (ux, uy): continue
+            t = self.state.get_tile(tx, ty)
+            if isinstance(t, dict) and t.get("kind") == "WEED":
+                return self.get_step((ux, uy), (tx, ty))
+
+        # PRIORITY 4: PLANT SEEDS
         if (ux, uy) in col_tiles and curr is None:
-            for c in ["STRAWBERRY", "TOMATO", "MELON", "CARROT", "WHEAT"]:
-                if self.available_seeds.get(c, 0) > 0:
-                    self.available_seeds[c] -= 1
-                    return ["PLANT", c]
+            seed = self.select_best_seed()
+            if seed:
+                return ["PLANT", seed]
 
         for tx, ty in col_tiles:
             if (tx, ty) == (ux, uy): continue
@@ -154,9 +197,10 @@ class AgentPlanner:
     def plan_farmer_action(self) -> List[str]:
         return self.execute_col(self.state.farmer_pos, 0)
 
-    def plan_hand_action(self, hand_index: int) -> List[str]:
-        if hand_index >= len(self.state.hands_pos): return ["PASS"]
-        return self.execute_col(self.state.hands_pos[hand_index], hand_index + 1)
+    def plan_hand_action(self, idx: int) -> List[str]:
+        if idx >= len(self.state.hands_pos): return ["PASS"]
+        h_pos = self.state.hands_pos[idx]
+        return self.execute_col(h_pos, idx + 1)
 
     def get_step(self, s: Tuple[int, int], t: Tuple[int, int]) -> List[str]:
         if s == t: return ["PASS"]
@@ -166,6 +210,7 @@ class AgentPlanner:
         elif ty > sy: return ["SOUTH"]
         elif ty < sy: return ["NORTH"]
         return ["PASS"]
+
 
 def agent(obs, config=None):
     try:
