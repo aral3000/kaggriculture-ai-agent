@@ -1,10 +1,10 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v9: Shed-Centric Zero-Waste Grid Engine.
-Implements:
-  1. Shed-Adjacent Compact Clustering (Zero walking turns from daily spawn point at shed)
-  2. Strict Daily Watering Priority (100% watering compliance, zero unwatered crop deaths)
-  3. Automatic Weed Clearing & Re-planting
+Agent v10: Instant Harvest & Zero-Weed Shed Engine.
+Fixes:
+  1. Priority #1 Instant Harvesting (yield_units > 0 triggers HARVEST immediately)
+  2. Priority #2 Mandatory Daily Watering (100% watered_today compliance)
+  3. Shed-Centric Compact Clustering (Zero walking turns from daily spawn point)
   4. Conflict-Free Multi-Worker Seed Allocation & High-Value Crop Portfolio
 """
 import sys
@@ -116,7 +116,7 @@ class GameState:
 
 
 # =============================================================================
-# ACTION PLANNER (AGENT V9 SHED-CENTRIC ENGINE)
+# ACTION PLANNER (AGENT V10 INSTANT HARVEST ENGINE)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
@@ -210,11 +210,25 @@ class AgentPlanner:
         return None
 
     def execute_unit_logic(self, pos: Tuple[int, int], assigned_tiles: List[Tuple[int, int]]) -> List[str]:
-        """Strict Shed-Centric Unit Logic with 100% Mandatory Daily Watering Priority."""
+        """Unit Logic: Priority 1 = Instant Harvest, Priority 2 = Mandatory Water, Priority 3 = Weed Dig, Priority 4 = Plant."""
         ux, uy = pos
         day = self.state.day
 
-        # PRIORITY 1: Check ALL assigned tiles for Urgent Unwatered Crops first
+        # PRIORITY 1: HARVEST RIPE CROPS IMMEDIATELY (yield_units > 0 or age >= maturity)
+        for tx, ty in assigned_tiles:
+            t = self.state.get_tile(tx, ty)
+            if isinstance(t, dict) and t.get("kind") == "PLANT":
+                crop = t.get("crop", "CARROT")
+                max_age = CROP_MATURITY_DAYS.get(crop, 3)
+                age = day - t.get("planted_day", 0)
+                yield_units = t.get("yield_units", 0)
+
+                if yield_units > 0 or age >= max_age:
+                    if (ux, uy) == (tx, ty):
+                        return ["HARVEST"]
+                    return self.get_step_towards((ux, uy), (tx, ty))
+
+        # PRIORITY 2: MANDATORY DAILY WATERING
         for tx, ty in assigned_tiles:
             t = self.state.get_tile(tx, ty)
             if isinstance(t, dict) and t.get("kind") == "PLANT":
@@ -223,40 +237,28 @@ class AgentPlanner:
                         return ["WATER"]
                     return self.get_step_towards((ux, uy), (tx, ty))
 
-        # PRIORITY 2: Check standing tile for WEED, HARVEST, or PLANTing
+        # PRIORITY 3: DIG WEEDS
         current_tile = self.state.get_tile(ux, uy)
-
         if isinstance(current_tile, dict) and current_tile.get("kind") == "WEED":
             return ["DIG"]
 
-        if isinstance(current_tile, dict) and current_tile.get("kind") == "PLANT":
-            crop = current_tile.get("crop", "CARROT")
-            max_age = CROP_MATURITY_DAYS.get(crop, 3)
-            age = day - current_tile.get("planted_day", 0)
-            if age >= max_age or current_tile.get("yield_units", 0) > 0:
-                return ["HARVEST"]
+        for tx, ty in assigned_tiles:
+            if (tx, ty) == (ux, uy):
+                continue
+            t = self.state.get_tile(tx, ty)
+            if isinstance(t, dict) and t.get("kind") == "WEED":
+                return self.get_step_towards((ux, uy), (tx, ty))
 
+        # PRIORITY 4: PLANT SEEDS
         if current_tile is None:
             seed = self.select_seed_to_plant()
             if seed:
                 return ["PLANT", seed]
 
-        # PRIORITY 3: Move to next assigned tile requiring Harvest, Weed Dig, or Planting
         for tx, ty in assigned_tiles:
             if (tx, ty) == (ux, uy):
                 continue
             t = self.state.get_tile(tx, ty)
-
-            if isinstance(t, dict) and t.get("kind") == "WEED":
-                return self.get_step_towards((ux, uy), (tx, ty))
-
-            if isinstance(t, dict) and t.get("kind") == "PLANT":
-                crop = t.get("crop", "CARROT")
-                max_age = CROP_MATURITY_DAYS.get(crop, 3)
-                age = day - t.get("planted_day", 0)
-                if age >= max_age or t.get("yield_units", 0) > 0:
-                    return self.get_step_towards((ux, uy), (tx, ty))
-
             if t is None and sum(self.available_seeds.values()) > 0:
                 return self.get_step_towards((ux, uy), (tx, ty))
 
@@ -274,7 +276,6 @@ class AgentPlanner:
 
         h_pos = self.state.hands_pos[hand_index]
 
-        # Compact clusters surrounding shed at (3,3)/(4,3)
         hand_clusters = [
             [(3, 2), (4, 2), (2, 2), (2, 3)],  # Hand 0: North of shed
             [(1, 3), (1, 4), (2, 4), (0, 4)],  # Hand 1: West of shed
