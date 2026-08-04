@@ -1,11 +1,12 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Ultimate Grandmaster Champion (Evolved via 50-Iteration Evolutionary Self-Play).
+Ultimate JIT Grandmaster Champion (Evolved via 100-Iteration Evolutionary Tournament).
 Genome:
-  - Seed Portfolio: {"CARROT": 12, "WHEAT": 12, "STRAWBERRY": 12, "MELON": 6}
+  - JIT Seed Cap: 1
   - Sell Threshold: 0.0
-  - Max Quad1 Hands: 4
+  - Max Quad1 Hands: 3
   - Harvest First: True
+  - Preferred Crops: ["STRAWBERRY", "CARROT", "MELON", "WHEAT"]
 """
 import sys
 import os
@@ -86,21 +87,24 @@ class AgentPlanner:
                 if 0.0 == 0.0 or price >= (base * 0.0) or is_shop_tick or day >= 28:
                     orders.append(["SELL", item, qty])
 
-        max_h = 4 if len(self.state.unlocked_quadrants) == 1 else 5
+        max_h = 3 if len(self.state.unlocked_quadrants) == 1 else 5
         if self.state.hires_today < max_h and money >= 20:
             orders.append(["HIRE"])
 
-        port = {"CARROT": 12, "WHEAT": 12, "STRAWBERRY": 12, "MELON": 6}
-        if step == 0:
-            for c, q in port.items():
-                orders.append(["BUY_SEED", c, q])
-        elif day <= 22 and money >= 200:
-            if self.state.seeds.get("CARROT", 0) <= 2:
-                orders.append(["BUY_SEED", "CARROT", 6])
-            if self.state.seeds.get("WHEAT", 0) <= 2:
-                orders.append(["BUY_SEED", "WHEAT", 6])
-            if self.state.seeds.get("STRAWBERRY", 0) <= 1 and money >= 300:
-                orders.append(["BUY_SEED", "STRAWBERRY", 4])
+        straw_s = self.state.seeds.get("STRAWBERRY", 0)
+        melon_s = self.state.seeds.get("MELON", 0)
+        carrot_s = self.state.seeds.get("CARROT", 0)
+        wheat_s = self.state.seeds.get("WHEAT", 0)
+
+        if day <= 22:
+            if straw_s <= 1 and money >= 200:
+                orders.append(["BUY_SEED", "STRAWBERRY", min(1, 2)])
+            if melon_s == 0 and money >= 160:
+                orders.append(["BUY_SEED", "MELON", min(1, 1)])
+            if carrot_s <= 1 and money >= 80:
+                orders.append(["BUY_SEED", "CARROT", min(1, 2)])
+            if wheat_s <= 1 and money >= 50:
+                orders.append(["BUY_SEED", "WHEAT", min(1, 2)])
 
         unlocked_quads = len(self.state.unlocked_quadrants)
         active_planted_crops = sum(1 for row in self.state.tiles for t in row if isinstance(t, dict) and t.get("kind") == "PLANT")
@@ -137,7 +141,7 @@ class AgentPlanner:
             return ["DIG"]
 
         if (ux, uy) in col_tiles and curr is None:
-            for c in ["STRAWBERRY", "MELON", "CARROT", "WHEAT"]:
+            for c in ["STRAWBERRY", "CARROT", "MELON", "WHEAT"]:
                 if self.available_seeds.get(c, 0) > 0:
                     self.available_seeds[c] -= 1
                     return ["PLANT", c]
