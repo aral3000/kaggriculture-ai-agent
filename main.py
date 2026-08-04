@@ -1,6 +1,7 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v2: Adversarial & Dynamic Arbitrage Engine.
+Agent v2.1: Adversarial & Dynamic Arbitrage Engine.
+High-Yield Dual-Tile Zero-Waste Carrot Engine with Market Sniping.
 """
 import sys
 import os
@@ -127,7 +128,7 @@ def should_sell_now(item: str, current_price: int, market_inv: int) -> bool:
 
 
 # =============================================================================
-# ACTION PLANNER (AGENT V2 ENGINE)
+# ACTION PLANNER (AGENT V2.1 ENGINE)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
