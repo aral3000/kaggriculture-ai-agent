@@ -1,6 +1,6 @@
 """
-Automated 100-Iteration Evolutionary Tournament with JIT Seed Optimization.
-Enforces Just-In-Time seed purchasing (max 1-2 seeds cap in inventory) across all mutations.
+Automated 100-Iteration Full Tournament Harness with Agent v16 Base.
+Prints and logs every single iteration (Iter 1 to 100) with full score breakdown and strategy genome.
 """
 import os
 import sys
@@ -9,16 +9,15 @@ import random
 from copy import deepcopy
 from kaggle_environments import make
 
-# Parameter variations for evolutionary mutations with JIT Seed Caps
 GENOME_MUTATIONS = {
-    "jit_seed_cap": [1, 2, 3],  # Max seeds held in inventory
-    "sell_threshold": [0.00, 0.60, 0.70, 0.80],  # 0.00 = instant liquidation
-    "max_quad1_hands": [3, 4, 5],
+    "jit_seed_cap": [1, 2],
+    "sell_threshold": [0.00, 0.60, 0.70],
+    "max_quad1_hands": [3, 4],
     "harvest_first": [True, False],
     "preferred_crops": [
+        ["STRAWBERRY", "TOMATO", "MELON", "CARROT", "WHEAT"],
         ["STRAWBERRY", "MELON", "CARROT", "WHEAT"],
-        ["CARROT", "WHEAT", "STRAWBERRY", "MELON"],
-        ["STRAWBERRY", "CARROT", "MELON", "WHEAT"],
+        ["TOMATO", "STRAWBERRY", "CARROT", "WHEAT"],
     ]
 }
 
@@ -36,7 +35,6 @@ def build_agent_from_genome(genome):
         sell_thresh = genome["sell_threshold"]
         is_shop_tick = (step % 4 == 0)
 
-        # 1. Sell Orders (Instant Liquidation or Threshold)
         for item in PRODUCT_TYPES:
             qty_shed = state.shed.get(item, 0)
             if qty_shed > 0:
@@ -45,14 +43,13 @@ def build_agent_from_genome(genome):
                 if sell_thresh == 0.0 or price >= (base * sell_thresh) or is_shop_tick or day >= 28:
                     orders.append(["SELL", item, qty_shed])
 
-        # 2. Daily HIRE Fleet
         max_h = genome["max_quad1_hands"] if len(state.unlocked_quadrants) == 1 else 5
         if state.hires_today < max_h and money >= 20:
             orders.append(["HIRE"])
 
-        # 3. Just-In-Time (JIT) Seed Purchasing Strategy (STRICT MAX CAP)
         cap = genome["jit_seed_cap"]
         straw_s = seeds.get("STRAWBERRY", 0)
+        tomato_s = seeds.get("TOMATO", 0)
         melon_s = seeds.get("MELON", 0)
         carrot_s = seeds.get("CARROT", 0)
         wheat_s = seeds.get("WHEAT", 0)
@@ -60,14 +57,15 @@ def build_agent_from_genome(genome):
         if day <= 22:
             if straw_s <= 1 and money >= 200:
                 orders.append(["BUY_SEED", "STRAWBERRY", min(cap, 2)])
+            if tomato_s <= 1 and money >= 120:
+                orders.append(["BUY_SEED", "TOMATO", min(cap, 2)])
             if melon_s == 0 and money >= 160:
                 orders.append(["BUY_SEED", "MELON", min(cap, 1)])
             if carrot_s <= 1 and money >= 80:
-                orders.append(["BUY_SEED", "CARROT", min(cap, 2)])
+                orders.append(["BUY_SEED", "CARROT", min(cap, 1)])
             if wheat_s <= 1 and money >= 50:
-                orders.append(["BUY_SEED", "WHEAT", min(cap, 2)])
+                orders.append(["BUY_SEED", "WHEAT", min(cap, 1)])
 
-        # 4. Land Expansion Safeguard
         unlocked_quads = len(state.unlocked_quadrants)
         active_planted_crops = sum(
             1 for row in state.tiles for t in row
@@ -76,12 +74,10 @@ def build_agent_from_genome(genome):
         if unlocked_quads == 1 and active_planted_crops >= 18 and money >= 1800 and day <= 15:
             orders.append(["BUY_LAND"])
 
-        # Column Logic
         def execute_col(pos, col_x):
             ux, uy = pos
             col_tiles = [(col_x, y) for y in range(5)]
 
-            # Check Harvest First
             if genome["harvest_first"]:
                 for tx, ty in col_tiles:
                     t = state.get_tile(tx, ty)
@@ -93,7 +89,6 @@ def build_agent_from_genome(genome):
                             if (ux, uy) == (tx, ty): return ["HARVEST"]
                             return get_step((ux, uy), (tx, ty))
 
-            # Check Water
             for tx, ty in col_tiles:
                 t = state.get_tile(tx, ty)
                 if isinstance(t, dict) and t.get("kind") == "PLANT":
@@ -101,12 +96,10 @@ def build_agent_from_genome(genome):
                         if (ux, uy) == (tx, ty): return ["WATER"]
                         return get_step((ux, uy), (tx, ty))
 
-            # Check Dig Weed
             curr = state.get_tile(ux, uy)
             if isinstance(curr, dict) and curr.get("kind") == "WEED":
                 return ["DIG"]
 
-            # Plant
             if (ux, uy) in col_tiles and curr is None:
                 for c in genome["preferred_crops"]:
                     if seeds.get(c, 0) > 0:
@@ -150,20 +143,19 @@ def mutate_genome(parent_genome):
 
 
 def run_evolutionary_tournament(max_iterations: int = 100):
-    print("=" * 70)
-    print(f"STARTING 100-ITERATION JIT SEED OPTIMIZED TOURNAMENT")
-    print("=" * 70)
+    print("=" * 75)
+    print(f"FULL 100-ITERATION TOURNAMENT RUNNER (LOGGING EVERY SINGLE ITERATION)")
+    print("=" * 75)
 
     champion_genome = {
-        "jit_seed_cap": 2,
+        "jit_seed_cap": 1,
         "sell_threshold": 0.00,
-        "max_quad1_hands": 4,
+        "max_quad1_hands": 3,
         "harvest_first": True,
-        "preferred_crops": ["STRAWBERRY", "MELON", "CARROT", "WHEAT"],
+        "preferred_crops": ["STRAWBERRY", "TOMATO", "MELON", "CARROT", "WHEAT"],
     }
-    champion_score = 0.0
     victories = 0
-    history = []
+    full_history = []
 
     for iteration in range(1, max_iterations + 1):
         challenger_genome = mutate_genome(champion_genome)
@@ -178,34 +170,38 @@ def run_evolutionary_tournament(max_iterations: int = 100):
         money_champ = final_step[0]["observation"]["farms"][0].get("money", 0)
         money_chall = final_step[1]["observation"]["farms"][1].get("money", 0)
 
-        if money_chall > money_champ:
+        is_new_champ = money_chall > money_champ
+        if is_new_champ:
             victories += 1
-            diff = money_chall - money_champ
-            print(f"  * Iter {iteration:3d}/100: NEW CHAMPION CROWNED! Challenger ${money_chall:.1f} > Champion ${money_champ:.1f} (+${diff:.1f})")
+            status_str = f"NEW CHAMPION! Challenger ${money_chall:.1f} > Champion ${money_champ:.1f} (+${money_chall - money_champ:.1f})"
             champion_genome = challenger_genome
-            champion_score = money_chall
-            history.append({"iter": iteration, "score": money_chall, "genome": challenger_genome})
         else:
-            if iteration % 10 == 0:
-                print(f"  * Iter {iteration:3d}/100: Champion Defended! Champion ${money_champ:.1f} >= Challenger ${money_chall:.1f}")
+            status_str = f"Defended! Champion ${money_champ:.1f} >= Challenger ${money_chall:.1f}"
 
-    print("=" * 70)
-    print(f"100-ITERATION EVOLUTIONARY TOURNAMENT COMPLETE!")
-    print(f"  * Total Title Defenses / Defeats: {victories} New Champions Crowned!")
-    print(f"  * Ultimate JIT Grandmaster Genome:")
-    for k, v in champion_genome.items():
-        print(f"    - {k}: {v}")
-    print("=" * 70)
+        print(f"Iter {iteration:3d}/100 | {status_str}")
 
-    # Save summary report to JSON
-    with open("replays/tournament_100_summary.json", "w") as f:
-        json.dump({"victories": victories, "ultimate_genome": champion_genome, "history": history}, f, indent=2)
+        full_history.append({
+            "iter": iteration,
+            "champ_score": money_champ,
+            "chall_score": money_chall,
+            "is_new_champ": is_new_champ,
+            "winner_score": max(money_champ, money_chall),
+            "current_champion_genome": champion_genome
+        })
+
+    print("=" * 75)
+    print(f"100-ITERATION TOURNAMENT COMPLETE!")
+    print(f"Total New Champions Crowned: {victories}")
+    print("=" * 75)
+
+    with open("replays/full_100_tournament_log.json", "w") as f:
+        json.dump({"victories": victories, "ultimate_genome": champion_genome, "history": full_history}, f, indent=2)
 
     update_main_with_genome(champion_genome)
 
 
 def update_main_with_genome(genome):
-    print("Saving Ultimate JIT Grandmaster Champion to main.py & rebuilding submission.tar.gz...")
+    print("Updating main.py & submission.tar.gz with Ultimate Champion...")
     cap = genome["jit_seed_cap"]
     thresh_val = genome["sell_threshold"]
     max_h_val = genome["max_quad1_hands"]
@@ -214,13 +210,7 @@ def update_main_with_genome(genome):
 
     code = f'''"""
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Ultimate JIT Grandmaster Champion (Evolved via 100-Iteration Evolutionary Tournament).
-Genome:
-  - JIT Seed Cap: {cap}
-  - Sell Threshold: {thresh_val}
-  - Max Quad1 Hands: {max_h_val}
-  - Harvest First: {h_first}
-  - Preferred Crops: {pref_crops}
+Ultimate Grandmaster Champion (Evolved via Full 100-Iteration Tournament).
 """
 import sys
 import os
@@ -306,6 +296,7 @@ class AgentPlanner:
             orders.append(["HIRE"])
 
         straw_s = self.state.seeds.get("STRAWBERRY", 0)
+        tomato_s = self.state.seeds.get("TOMATO", 0)
         melon_s = self.state.seeds.get("MELON", 0)
         carrot_s = self.state.seeds.get("CARROT", 0)
         wheat_s = self.state.seeds.get("WHEAT", 0)
@@ -313,12 +304,14 @@ class AgentPlanner:
         if day <= 22:
             if straw_s <= 1 and money >= 200:
                 orders.append(["BUY_SEED", "STRAWBERRY", min({cap}, 2)])
+            if tomato_s <= 1 and money >= 120:
+                orders.append(["BUY_SEED", "TOMATO", min({cap}, 2)])
             if melon_s == 0 and money >= 160:
                 orders.append(["BUY_SEED", "MELON", min({cap}, 1)])
             if carrot_s <= 1 and money >= 80:
-                orders.append(["BUY_SEED", "CARROT", min({cap}, 2)])
+                orders.append(["BUY_SEED", "CARROT", min({cap}, 1)])
             if wheat_s <= 1 and money >= 50:
-                orders.append(["BUY_SEED", "WHEAT", min({cap}, 2)])
+                orders.append(["BUY_SEED", "WHEAT", min({cap}, 1)])
 
         unlocked_quads = len(self.state.unlocked_quadrants)
         active_planted_crops = sum(1 for row in self.state.tiles for t in row if isinstance(t, dict) and t.get("kind") == "PLANT")
@@ -397,8 +390,8 @@ def agent(obs, config=None):
         f.write(code)
 
     os.system("tar -czf submission.tar.gz main.py")
-    os.system("git add . && git commit -m 'Deploy Ultimate JIT Grandmaster Champion evolved from 100-iteration tournament' && git push origin main")
-    print("SUCCESS: main.py & submission.tar.gz updated with Ultimate JIT Champion and pushed to GitHub!")
+    os.system("git add . && git commit -m 'Deploy Ultimate Grandmaster Champion evolved from full 100-iteration tournament' && git push origin main")
+    print("SUCCESS: main.py & submission.tar.gz updated with Ultimate Champion and pushed to GitHub!")
 
 
 if __name__ == "__main__":
