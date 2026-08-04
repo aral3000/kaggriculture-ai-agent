@@ -1,7 +1,11 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v11: Column-Strip Parallel Grandmaster Engine (Proven Winner in Local Head-to-Head Battle).
-Modeled after Top Kaggle Leaderboard Agents (Jun_value / T88).
+Agent v15: Just-In-Time (JIT) Liquid Capital Engine.
+Implements:
+  1. JIT Seed Purchasing Safeguard (Max 2-3 seeds cap in inventory, zero money trapped in idle seeds)
+  2. Column-Strip Parallel Worker Assignment (Zero collision, 100% grid cover)
+  3. Strict Land Expansion Safeguard (NEVER buy Quad 2 until Quad 1 is >=70% filled)
+  4. Instant Harvest Priority #1 & Mandatory Daily Water Priority #2
 """
 import sys
 import os
@@ -51,8 +55,6 @@ MARKET_PARAMS = {
 # GAME STATE PARSER
 # =============================================================================
 class GameState:
-    """Parses observation dictionary passed by kaggle-environments."""
-
     def __init__(self, obs: Dict[str, Any]):
         self.raw_obs = obs
         self.player_id: int = obs.get("player", 0)
@@ -108,7 +110,7 @@ class GameState:
 
 
 # =============================================================================
-# ACTION PLANNER (AGENT V11 COLUMN-STRIP ENGINE)
+# ACTION PLANNER (AGENT V15 JIT LIQUID CAPITAL ENGINE)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
@@ -135,7 +137,7 @@ class AgentPlanner:
         step = self.state.step
         day = self.state.day
 
-        # 1. Sell Orders
+        # 1. Sell Orders: Sell harvested produce on town shop ticks or good price
         is_shop_tick = (step % 4 == 0)
         demanded_items = set()
         for shop in self.state.unlocked_shops:
@@ -160,26 +162,21 @@ class AgentPlanner:
                 if should_sell:
                     orders.append(["SELL", item, qty_shed])
 
-        # 2. Seed Purchasing Strategy ($3,000 Starting Capital)
+        # 2. Just-In-Time (JIT) Seed Purchasing Safeguard (Max 2-3 seeds cap in inventory!)
         straw_seeds = self.state.seeds.get("STRAWBERRY", 0)
         melon_seeds = self.state.seeds.get("MELON", 0)
         carrot_seeds = self.state.seeds.get("CARROT", 0)
         wheat_seeds = self.state.seeds.get("WHEAT", 0)
 
-        if day <= 15:
-            if straw_seeds < 12 and money >= 200:
-                orders.append(["BUY_SEED", "STRAWBERRY", 12 - straw_seeds])
-            if melon_seeds < 6 and money >= 300:
-                orders.append(["BUY_SEED", "MELON", 6 - melon_seeds])
-            if carrot_seeds < 12 and money >= 150:
-                orders.append(["BUY_SEED", "CARROT", 12 - carrot_seeds])
-            if wheat_seeds < 12 and money >= 100:
-                orders.append(["BUY_SEED", "WHEAT", 12 - wheat_seeds])
-        else:
-            if carrot_seeds < 10 and money >= 120:
-                orders.append(["BUY_SEED", "CARROT", 10 - carrot_seeds])
-            if wheat_seeds < 10 and money >= 80:
-                orders.append(["BUY_SEED", "WHEAT", 10 - wheat_seeds])
+        if day <= 22:
+            if straw_seeds <= 1 and money >= 200:
+                orders.append(["BUY_SEED", "STRAWBERRY", 2])
+            if melon_seeds == 0 and money >= 160:
+                orders.append(["BUY_SEED", "MELON", 1])
+            if carrot_seeds <= 1 and money >= 80:
+                orders.append(["BUY_SEED", "CARROT", 2])
+            if wheat_seeds <= 1 and money >= 50:
+                orders.append(["BUY_SEED", "WHEAT", 2])
 
         # 3. STRICT Land Expansion Safeguard: NEVER buy land unless Quad 1 is >=70% filled (18+ crops)!
         unlocked_quads = len(self.state.unlocked_quadrants)
