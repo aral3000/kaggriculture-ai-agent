@@ -1,12 +1,13 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v11: Column-Strip Parallel Grandmaster Engine.
+Agent v11: Column-Strip Parallel Grandmaster Engine (with Strict 100% Land Fill Safeguard).
 Modeled after Top Kaggle Leaderboard Agents (Jun_value / T88).
 Implements:
   1. Column-Strip Parallel Worker Assignment (1 Column per Worker, Zero Collision, 100% Grid Cover)
-  2. Instant Harvest Priority #1 (yield_units > 0 triggers HARVEST immediately)
-  3. Mandatory Daily Water Priority #2 (0% Weed Death Rate)
-  4. Day 1 $3,000 Capital Bulk Deployment & Town Shop Peak Arbitrage
+  2. Strict Land Expansion Safeguard (NEVER buy Quadrant 2 until Quadrant 1 is >=70% filled with 18+ active crops)
+  3. Instant Harvest Priority #1 (yield_units > 0 triggers HARVEST immediately)
+  4. Mandatory Daily Water Priority #2 (0% Weed Death Rate)
+  5. Day 1 $3,000 Capital Bulk Deployment & Town Shop Peak Arbitrage
 """
 import sys
 import os
@@ -117,7 +118,7 @@ class GameState:
 
 
 # =============================================================================
-# ACTION PLANNER (AGENT V11 COLUMN-STRIP ENGINE)
+# ACTION PLANNER (AGENT V11 COLUMN-STRIP ENGINE WITH LAND SAFEGUARD)
 # =============================================================================
 class AgentPlanner:
     def __init__(self, state: GameState):
@@ -190,14 +191,17 @@ class AgentPlanner:
             if wheat_seeds < 10 and money >= 80:
                 orders.append(["BUY_SEED", "WHEAT", 10 - wheat_seeds])
 
-        # 3. Land Expansion: Buy Quadrant 2 (NE) on Day 3-6 when money >= $1,200
+        # 3. STRICT Land Expansion Safeguard: NEVER buy land unless Quadrant 1 is >=70% filled (18+ crops)!
         unlocked_quads = len(self.state.unlocked_quadrants)
-        land_cost = 1000 * (2 ** (unlocked_quads - 1)) if unlocked_quads < 4 else 999999
-        if unlocked_quads < 3 and money >= land_cost + 300 and day <= 18:
+        active_planted_crops = sum(
+            1 for row in self.state.tiles for t in row
+            if isinstance(t, dict) and t.get("kind") == "PLANT"
+        )
+        if unlocked_quads == 1 and active_planted_crops >= 18 and money >= 1800 and day <= 15:
             orders.append(["BUY_LAND"])
 
-        # 4. HIRE Strategy: Hire up to 3 Hands per day (up to 6 Hands total!)
-        max_hands = 6 if unlocked_quads >= 2 else 3
+        # 4. HIRE Strategy: Hire up to 3 Hands per day (up to 4 Hands for Quad 1, 6 for Quad 2)
+        max_hands = 6 if unlocked_quads >= 2 else 4
         if len(self.state.hands_pos) < max_hands and self.state.hires_today < 3 and money >= 50:
             orders.append(["HIRE"])
 
