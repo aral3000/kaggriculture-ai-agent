@@ -1,6 +1,10 @@
 """
 Kaggriculture AI Agent - Self-Contained Single File Submission for Kaggle.
-Agent v17: Ultra-Liquid Agribusiness Engine (Fixed Seed Loop & Zero Cash Drain).
+Agent v18: Golden-Ratio 3-Tile Column Partitioning Engine.
+Rules:
+  - Each worker manages exactly 3 tiles in their column (y=0, y=1, y=2).
+  - 100% Guaranteed daily watering compliance (0% weed death rate).
+  - Single-seed JIT supply chain to prevent cash drain.
 """
 import sys
 import os
@@ -11,6 +15,7 @@ CROP_TYPES = ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON"]
 PRODUCT_TYPES = ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON", "EGG", "MILK", "WOOL", "FERTILIZER"]
 
 CROP_MATURITY_DAYS = {"WHEAT": 4, "CARROT": 3, "TOMATO": 8, "STRAWBERRY": 10, "MELON": 12}
+SHED_TILES = {(3, 3), (4, 3), (3, 4), (4, 4)}
 
 TOWN_SHOP_DEMANDS = {
     "BAKERY": ["EGG", "WHEAT"], "PIZZA_SHOP": ["MILK", "TOMATO", "WHEAT"],
@@ -57,6 +62,8 @@ class GameState:
         self.seeds: Dict[str, int] = dict(private.get("seeds", {}))
 
     def get_tile(self, x: int, y: int) -> Any:
+        if (x, y) in SHED_TILES:
+            return "SHED"
         if 0 <= y < len(self.tiles) and 0 <= x < len(self.tiles[y]):
             return self.tiles[y][x]
         return "LOCKED"
@@ -103,20 +110,14 @@ class AgentPlanner:
         if self.state.hires_today < max_hands and money >= 20 and hour <= 4:
             orders.append(["HIRE"])
 
-        # 3. JIT Seed Purchasing (ONLY buy when total seeds in inventory <= 1 and farm has empty tiles)
-        total_seeds_held = sum(self.state.seeds.values())
-        empty_tiles_count = sum(
-            1 for row in self.state.tiles for t in row
-            if t is None or (isinstance(t, dict) and t.get("kind") in ("EMPTY", None))
-        )
-
+        # 3. Single-Seed Demand Chain (Buy 1 seed when inventory is empty)
         straw_s = self.state.seeds.get("STRAWBERRY", 0)
         tomato_s = self.state.seeds.get("TOMATO", 0)
         melon_s = self.state.seeds.get("MELON", 0)
         carrot_s = self.state.seeds.get("CARROT", 0)
         wheat_s = self.state.seeds.get("WHEAT", 0)
 
-        if day <= 23 and total_seeds_held <= 2 and empty_tiles_count > 0:
+        if day <= 22:
             if straw_s == 0 and money >= 200:
                 orders.append(["BUY_SEED", "STRAWBERRY", 1])
             elif tomato_s == 0 and money >= 120:
@@ -128,12 +129,12 @@ class AgentPlanner:
             elif wheat_s == 0 and money >= 50:
                 orders.append(["BUY_SEED", "WHEAT", 1])
 
-        # 4. Strict Land Expansion Safeguard
+        # 4. Strict Day 1-3 Land Expansion Safeguard
         active_planted_crops = sum(
             1 for row in self.state.tiles for t in row
             if isinstance(t, dict) and t.get("kind") == "PLANT"
         )
-        if unlocked_quads == 1 and active_planted_crops >= 18 and money >= 2000 and day <= 15:
+        if unlocked_quads == 1 and active_planted_crops >= 18 and money >= 2500 and day <= 3:
             orders.append(["BUY_LAND"])
 
         return orders[:10]
@@ -148,7 +149,8 @@ class AgentPlanner:
     def execute_col(self, pos: Tuple[int, int], col_x: int) -> List[str]:
         ux, uy = pos
         day = self.state.day
-        col_tiles = [(col_x, y) for y in range(5)]
+        # Golden Ratio: Limit worker column workload to top 3 tiles (y=0, 1, 2)
+        col_tiles = [(col_x, y) for y in (0, 1, 2) if (col_x, y) not in SHED_TILES]
 
         # PRIORITY 1: HARVEST RIPE CROPS IMMEDIATELY
         for tx, ty in col_tiles:
@@ -181,7 +183,8 @@ class AgentPlanner:
                 return self.get_step((ux, uy), (tx, ty))
 
         # PRIORITY 4: PLANT SEEDS
-        if (ux, uy) in col_tiles and curr is None:
+        is_unplanted = (curr is None) or (isinstance(curr, dict) and curr.get("kind") in ("EMPTY", None))
+        if (ux, uy) in col_tiles and is_unplanted and (ux, uy) not in SHED_TILES:
             seed = self.select_best_seed()
             if seed:
                 return ["PLANT", seed]
@@ -189,7 +192,8 @@ class AgentPlanner:
         for tx, ty in col_tiles:
             if (tx, ty) == (ux, uy): continue
             t = self.state.get_tile(tx, ty)
-            if t is None and sum(self.available_seeds.values()) > 0:
+            tile_empty = (t is None) or (isinstance(t, dict) and t.get("kind") in ("EMPTY", None))
+            if tile_empty and sum(self.available_seeds.values()) > 0:
                 return self.get_step((ux, uy), (tx, ty))
 
         return ["PASS"]
