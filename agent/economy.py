@@ -1,11 +1,12 @@
 """
-Dynamic Market Economy & Pricing Model for Kaggriculture.
+Dynamic Market Economy & Non-Linear Pricing Engine for Kaggriculture.
 Calculates real-time price functions, marginal revenue, and optimal market timing.
 """
 import math
-from typing import Dict, List, Tuple, Any
+from typing import Dict, Any
 
-MARKET_PARAMS = {
+# Parameters calibrated against competition market curve models
+MARKET_PARAMS: Dict[str, Dict[str, Any]] = {
     "WHEAT":      {"base": 25,  "I0": 10000, "T": 400, "below_func": "sqrt",   "below_target": 0.80, "above_func": "log",    "above_target": 0.20},
     "CARROT":     {"base": 35,  "I0": 10000, "T": 450, "below_func": "log",    "below_target": 0.20, "above_func": "sqrt",   "above_target": 0.70},
     "TOMATO":     {"base": 60,  "I0": 10000, "T": 200, "below_func": "linear", "below_target": 0.40, "above_func": "sqrt",   "above_target": 0.60},
@@ -19,7 +20,7 @@ MARKET_PARAMS = {
 
 
 def eval_shape_func(func_name: str, x: float) -> float:
-    """Evaluates shape function f(x)."""
+    """Evaluates mathematical transformation f(x) for non-linear price damping."""
     if func_name == "linear":
         return x
     elif func_name == "sq":
@@ -32,17 +33,20 @@ def eval_shape_func(func_name: str, x: float) -> float:
 
 
 def predict_price(resource: str, current_inv: int, delta_sell: int = 0) -> int:
-    """Predicts market sell price after delta_sell units are added to market inventory."""
+    """
+    Predicts market sell price after delta_sell units are injected into market inventory.
+    Formula: price(inv) = base + sign * amp * f(|inv - I0|)
+    """
     if resource not in MARKET_PARAMS:
         return 1
 
     p = MARKET_PARAMS[resource]
     base = float(p["base"])
-    I0 = float(p["I0"])
-    T = float(p["T"])
+    i0 = float(p["I0"])
+    t_val = float(p["T"])
 
     target_inv = current_inv + delta_sell
-    diff = float(target_inv) - I0
+    diff = float(target_inv) - i0
 
     if diff == 0:
         return max(1, round(base))
@@ -52,16 +56,16 @@ def predict_price(resource: str, current_inv: int, delta_sell: int = 0) -> int:
         target = float(p["below_target"])
         x = abs(diff)
         f_val = eval_shape_func(func, x)
-        f_T = eval_shape_func(func, T)
-        amp = (target * base) / f_T if f_T > 0 else 0.0
+        f_t = eval_shape_func(func, t_val)
+        amp = (target * base) / f_t if f_t > 0 else 0.0
         price_float = base + amp * f_val
     else:
         func = p["above_func"]
         target = float(p["above_target"])
         x = abs(diff)
         f_val = eval_shape_func(func, x)
-        f_T = eval_shape_func(func, T)
-        amp = (target * base) / f_T if f_T > 0 else 0.0
+        f_t = eval_shape_func(func, t_val)
+        amp = (target * base) / f_t if f_t > 0 else 0.0
         price_float = base - amp * f_val
 
     return max(1, round(price_float))
@@ -69,8 +73,8 @@ def predict_price(resource: str, current_inv: int, delta_sell: int = 0) -> int:
 
 def should_sell_now(item: str, current_price: int, market_inv: int) -> bool:
     """
-    Decides whether to sell item immediately or hold in shed for price recovery.
-    Sells immediately if current price >= 75% of base price or if item is Wheat/Egg.
+    Determines whether to sell immediately or buffer in shed for price recovery.
+    Applies asset-specific threshold based on baseline curve elasticity.
     """
     if item not in MARKET_PARAMS:
         return True
@@ -78,7 +82,6 @@ def should_sell_now(item: str, current_price: int, market_inv: int) -> bool:
     base = MARKET_PARAMS[item]["base"]
     threshold = base * 0.70
 
-    # Wheat and Egg have robust log curves; sell liberally
     if item in ("WHEAT", "EGG"):
         return current_price >= 15
 

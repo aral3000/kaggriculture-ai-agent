@@ -1,3 +1,4 @@
+# Python bytecode & cache
 __pycache__/
 *.py[cod]
 *$py.class
@@ -5,9 +6,15 @@ __pycache__/
 .coverage
 htmlcov/
 *.log
+
+# Large Replay Data & Archives
 replays/
+archive/
 logs/
-kaggriculture-data/
+*.json
 submission.tar.gz
+
+# Local environments & credentials
 .env
 .kaggle/
+kaggriculture-data/
